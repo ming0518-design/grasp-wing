@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>握翼航線</title>
+  <script type="module" crossorigin src="./assets/index-BcTGtvuf.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-DS1xomL1.css">
+</head>
+<body>
+  <div id="app">
+    <!-- 3D WebGL Viewport -->
+    <canvas id="scene-canvas"></canvas>
+    <!-- 2D Realistic Aviation HUD Overlay -->
+    <canvas id="hud-canvas"></canvas>
+
+    <!-- Top Minimal Status Bar -->
+    <header id="top-bar">
+      <div class="bar-left">
+        <span id="callsign" class="callsign">VIPER 11 // 海隼</span>
+        <span id="phase-badge" class="badge">待機中 STANDBY</span>
+        <span id="objective-text" class="objective">準備就緒，點擊開始任務</span>
+      </div>
+      <div class="bar-right">
+        <span id="conn-pill" class="pill pill-kbd">鍵盤模式 KEYBOARD</span>
+        <button id="btn-top-serial" class="btn-mini" title="使用 USB Web Serial 連接 ESP32-S3">USB 連線</button>
+        <button id="btn-top-cal" class="btn-mini" title="將目前三軸握持角度設為水平基準">校正歸零</button>
+        <button id="btn-top-cam" class="btn-mini" title="切換視角 (C)">視角: 追蹤</button>
+        <button id="btn-top-audio" class="btn-mini" title="音效開關 (M)">音效: 開</button>
+        <button id="btn-top-music" class="btn-mini" title="選單 / 結算配樂開關">音樂: 開</button>
+      </div>
+    </header>
+
+    <!-- Bottom Compact Control Hint -->
+    <footer id="bottom-hints" class="hidden"></footer>
+
+    <!-- Start / Mission Briefing Modal -->
+    <section id="overlay-start" class="overlay">
+      <div class="panel briefing-panel">
+        <div class="panel-header">
+          <div>
+            <div class="eyebrow">握翼航線</div>
+            <h1>自由挑戰 <span>與控制器設定</span></h1>
+          </div>
+          <button id="btn-story-home" class="btn btn-secondary">回首頁</button>
+        </div>
+
+        <div class="briefing-grid">
+          <!-- Hardware Connection Column -->
+          <div class="card">
+            <h2>1. 硬體控制器連線 (ESP32-S3 + ADXL345)</h2>
+            <p class="desc">支援 USB Web Serial（推薦，零延遲）與 Wi-Fi WebSocket，未接硬體亦可直接用鍵盤遊玩。</p>
+
+            <div class="conn-actions">
+              <button id="btn-connect-serial" class="btn btn-primary">連接 USB (Web Serial)</button>
+              <button id="btn-calibrate" class="btn btn-secondary">水平校正歸零</button>
+            </div>
+
+            <div class="ws-row">
+              <input id="ws-url" type="text" value="ws://192.168.4.1:81" placeholder="ws://192.168.4.1:81" />
+              <button id="btn-connect-ws" class="btn btn-secondary">Wi-Fi WS</button>
+            </div>
+
+            <div id="hw-status" class="hw-status">狀態：使用鍵盤控制（可隨時插入 ESP32-S3 切換）</div>
+            <div id="hw-raw" class="hw-raw">RX 監控：尚未連線</div>
+
+            <div class="telemetry-wrap">
+              <div class="tilt-pad" id="tilt-pad" title="ESP32 體感姿態與死區預覽">
+                <div class="tilt-dz" id="tilt-dz-ring"></div>
+                <div class="tilt-cross-h"></div>
+                <div class="tilt-cross-v"></div>
+                <div class="tilt-dot-raw" id="tilt-dot-raw"></div>
+                <div class="tilt-dot-cmd" id="tilt-dot-cmd"></div>
+              </div>
+              <div class="telemetry-preview">
+                <div class="tele-item">
+                  <span>PITCH 俯仰</span>
+                  <strong id="prev-pitch">0.0°</strong>
+                </div>
+                <div class="tele-item">
+                  <span>ROLL 滾轉</span>
+                  <strong id="prev-roll">0.0°</strong>
+                </div>
+                <div class="tele-item">
+                  <span>LOAD G力</span>
+                  <strong id="prev-g">1.00 G</strong>
+                </div>
+              </div>
+            </div>
+
+            <div class="invert-row">
+              <label><input type="checkbox" id="chk-swap-axes" /> 交換上下/左右軸 (Swap)</label>
+              <label><input type="checkbox" id="chk-invert-pitch" /> 反轉上下 (Pitch)</label>
+              <label><input type="checkbox" id="chk-invert-roll" /> 反轉左右 (Roll)</label>
+            </div>
+
+            <div class="sens-grid">
+              <div class="sens-row">
+                <label for="rng-sensitivity">體感靈敏度：<strong id="val-sensitivity">0.80x</strong></label>
+                <input id="rng-sensitivity" type="range" min="0.20" max="1.20" step="0.05" value="0.80" />
+              </div>
+              <div class="sens-row">
+                <label for="rng-deadzone">中心死區：<strong id="val-deadzone">2.5°</strong></label>
+                <input id="rng-deadzone" type="range" min="0.5" max="8.0" step="0.5" value="2.5" />
+              </div>
+              <div class="sens-row">
+                <label for="rng-max-tilt">滿桿傾角：<strong id="val-max-tilt">35°</strong></label>
+                <input id="rng-max-tilt" type="range" min="20" max="50" step="1" value="35" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Mission Selection Column -->
+          <div class="card">
+            <h2>2. 選擇機型</h2>
+            <div id="aircraft-list" class="aircraft-list"></div>
+            <h2 class="mt">3. 選擇任務</h2>
+            <div id="mode-list" class="mode-list"></div>
+
+            <div class="diff"><button type="button" data-d="easy">簡易</button><button type="button" data-d="hard" class="hard">困難</button></div><p class="diff-tip desc"></p>
+            <button id="btn-start-mission" class="btn btn-launch">開始任務 START（Enter）</button>
+          </div>
+        </div>
+
+        <div class="card guide-card">
+          <h2 id="guide-title">4. 操作說明</h2>
+          <div class="guide-grid">
+            <div>
+              <h3>鍵盤操作</h3>
+              <table class="guide-table"><tbody id="guide-keys"></tbody></table>
+            </div>
+            <div>
+              <h3>飛行步驟</h3>
+              <ol id="guide-steps" class="guide-steps"></ol>
+              <h3>ESP32 體感</h3>
+              <p id="guide-esp32" class="desc"></p>
+              <p class="desc dim">共通：R 水平校正・M 音效・N 飛行配樂・Esc 暫停・Enter 開始任務</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Pause -->
+    <section id="overlay-pause" class="overlay hidden">
+      <div class="panel pause-panel">
+        <div class="eyebrow">SIMULATION PAUSED</div>
+        <h1>暫停</h1>
+        <p class="desc">Esc 繼續。C 視角・M 音效・N 飛行配樂（預設關閉以保留真實座艙聲）。</p>
+        <div class="diff"><button type="button" data-d="easy">簡易</button><button type="button" data-d="hard" class="hard">困難</button></div><p class="diff-tip desc"></p><p class="desc">切換難度會在下次任務生效。</p>
+        <div class="end-actions">
+          <button id="btn-resume" class="btn btn-launch">繼續 RESUME</button>
+          <button id="btn-pause-menu" class="btn btn-secondary">結束並返回選單</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Mission Debrief / Crash Modal -->
+    <section id="overlay-end" class="overlay hidden">
+      <div class="panel debrief-panel">
+        <div class="eyebrow" id="end-eyebrow">MISSION DEBRIEFING</div>
+        <h1 id="end-title">任務完成・成功著艦！</h1>
+        <p id="end-subtitle" class="desc">攔截索成功勾掛，戰機安全停妥於甲板。</p>
+
+        <div class="grade-wrap">
+          <div class="grade-badge" id="end-grade">S</div>
+          <div class="score-grid">
+            <div class="score-box"><span>總分 SCORE</span><strong id="end-score">0</strong></div>
+            <div class="score-box"><span>飛行時間 TIME</span><strong id="end-time">00:00</strong></div>
+            <div class="score-box"><span id="end-gates-label">通過檢查點 GATES</span><strong id="end-gates">0 / 0</strong></div>
+            <div class="score-box"><span>著陸品質 LANDING</span><strong id="end-landing">—</strong></div>
+          </div>
+        </div>
+
+        <div id="end-story"></div>
+        <div class="end-actions">
+          <button id="btn-next" class="btn hidden"></button>
+          <button id="btn-retry" class="btn btn-launch">再飛一次</button>
+          <button id="btn-menu" class="btn btn-secondary">返回選單</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+</body>
+</html>
